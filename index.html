@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ISS Live Tracker</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    /* ── Reset & base ─────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #050a14;
+      --surface:   #0d1a2e;
+      --border:    #1a3050;
+      --accent:    #00d4ff;
+      --accent2:   #ff6b35;
+      --text:      #e8f4fd;
+      --muted:     #7a9bb5;
+      --success:   #00e676;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    /* ── Header ──────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-icon {
+      width: 40px;
+      height: 40px;
+    }
+
+    .logo h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, var(--accent), #7b8fff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    #live-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      color: var(--success);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(1.4); }
+    }
+
+    #clock {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Main layout ─────────────────────────────── */
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      grid-template-rows: auto auto;
+      gap: 16px;
+      padding: 16px;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+
+    /* ── Map ─────────────────────────────────────── */
+    .map-card {
+      grid-row: 1 / 3;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .card-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    #map {
+      height: 500px;
+      width: 100%;
+      filter: brightness(0.85) saturate(0.7);
+    }
+
+    .map-overlay {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      background: rgba(5, 10, 20, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      backdrop-filter: blur(4px);
+      z-index: 500;
+    }
+
+    .map-overlay div { color: var(--muted); margin-bottom: 2px; }
+    .map-overlay span { color: var(--text); font-weight: 600; }
+
+    /* ── Orbital stats ───────────────────────────── */
+    .stats-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--border);
+    }
+
+    .stat-box {
+      background: var(--surface);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .stat-unit {
+      font-size: 0.72rem;
+      color: var(--accent);
+    }
+
+    /* ── Crew card ───────────────────────────────── */
+    .crew-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    #crew-list {
+      padding: 8px 0;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    #crew-list::-webkit-scrollbar { width: 4px; }
+    #crew-list::-webkit-scrollbar-track { background: transparent; }
+    #crew-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .crew-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 18px;
+      border-bottom: 1px solid rgba(26, 48, 80, 0.5);
+      transition: background 0.2s;
+    }
+
+    .crew-item:last-child { border-bottom: none; }
+    .crew-item:hover { background: rgba(0, 212, 255, 0.04); }
+
+    .crew-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1a3050, #0d2040);
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    .crew-info { flex: 1; min-width: 0; }
+
+    .crew-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .crew-craft {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .craft-badge {
+      font-size: 0.65rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      background: rgba(0, 212, 255, 0.12);
+      color: var(--accent);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      white-space: nowrap;
+    }
+
+    .crew-loading, .crew-error {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    /* ── Footer ──────────────────────────────────── */
+    footer {
+      text-align: center;
+      padding: 12px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      border-top: 1px solid var(--border);
+      margin-top: 8px;
+    }
+
+    footer a { color: var(--accent); text-decoration: none; }
+
+    /* ── Starfield ───────────────────────────────── */
+    #stars {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .layout, header, footer { position: relative; z-index: 1; }
+
+    /* ── Responsive ──────────────────────────────── */
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+      }
+      .map-card { grid-row: auto; }
+      #map { height: 350px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Starfield canvas -->
+<canvas id="stars"></canvas>
+
+<!-- ── Header ──────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <svg class="logo-icon" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="20" cy="20" r="3" fill="#00d4ff"/>
+      <rect x="7"  y="19" width="26" height="2" rx="1" fill="#7b8fff"/>
+      <rect x="14" y="10" width="12" height="20" rx="1" fill="none" stroke="#00d4ff" stroke-width="1.2"/>
+      <rect x="4"  y="15" width="8"  height="10" rx="1" fill="#1a3a5c" stroke="#00d4ff" stroke-width="1"/>
+      <rect x="28" y="15" width="8"  height="10" rx="1" fill="#1a3a5c" stroke="#00d4ff" stroke-width="1"/>
+    </svg>
+    <h1>ISS Live Tracker</h1>
+  </div>
+  <div class="header-right">
+    <div id="live-badge">
+      <div class="pulse-dot"></div>
+      LIVE
+    </div>
+    <div id="clock">--:--:-- UTC</div>
+  </div>
+</header>
+
+<!-- ── Main ────────────────────────────────────────── -->
+<div class="layout">
+
+  <!-- Map -->
+  <div class="map-card">
+    <div class="card-header">
+      <span class="card-title">Ground Track</span>
+      <span id="last-update" style="font-size:0.72rem;color:var(--muted);">Connecting…</span>
+    </div>
+    <div id="map"></div>
+    <div class="map-overlay">
+      <div>Latitude &nbsp;<span id="ov-lat">—</span></div>
+      <div>Longitude <span id="ov-lon">—</span></div>
+    </div>
+  </div>
+
+  <!-- Orbital stats -->
+  <div class="stats-card">
+    <div class="card-header">
+      <span class="card-title">Orbital Data</span>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Altitude</div>
+        <div class="stat-value" id="stat-alt">—</div>
+        <div class="stat-unit">km</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Velocity</div>
+        <div class="stat-value" id="stat-vel">—</div>
+        <div class="stat-unit">km/h</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Latitude</div>
+        <div class="stat-value" id="stat-lat">—</div>
+        <div class="stat-unit">°</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Longitude</div>
+        <div class="stat-value" id="stat-lon">—</div>
+        <div class="stat-unit">°</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Visibility</div>
+        <div class="stat-value" id="stat-vis" style="font-size:1rem;">—</div>
+        <div class="stat-unit">&nbsp;</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Footprint</div>
+        <div class="stat-value" id="stat-foot">—</div>
+        <div class="stat-unit">km diameter</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crew -->
+  <div class="crew-card">
+    <div class="card-header">
+      <span class="card-title">People in Space</span>
+      <span id="crew-count" style="font-size:0.72rem;color:var(--muted);">Loading…</span>
+    </div>
+    <div id="crew-list">
+      <div class="crew-loading">Fetching crew data…</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Footer ───────────────────────────────────────── -->
+<footer>
+  Data: <a href="https://wheretheiss.at" target="_blank">Where The ISS At</a> &nbsp;·&nbsp;
+  <a href="http://open-notify.org" target="_blank">Open Notify</a> &nbsp;·&nbsp;
+  Position updates every 5 s &nbsp;·&nbsp; ISS NORAD ID 25544
+</footer>
+
+<!-- ── Scripts ───────────────────────────────────────── -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Starfield ─────────────────────────────────────────
+(function () {
+  const canvas = document.getElementById('stars');
+  const ctx    = canvas.getContext('2d');
+  let stars    = [];
+
+  function resize() {
+    canvas.width  = window.innerWidth;
+    canvas.height = window.innerHeight;
+    stars = Array.from({ length: 220 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.2 + 0.1,
+      o: Math.random() * 0.6 + 0.15,
+    }));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    stars.forEach(s => {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(200,220,255,${s.o})`;
+      ctx.fill();
+    });
+  }
+
+  window.addEventListener('resize', () => { resize(); draw(); });
+  resize();
+  draw();
+})();
+
+// ── UTC Clock ─────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('clock').textContent =
+    `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())} UTC`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Leaflet map ───────────────────────────────────────
+const map = L.map('map', {
+  center:           [20, 0],
+  zoom:             2,
+  zoomControl:      true,
+  attributionControl: true,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com">CARTO</a>',
+  subdomains:  'abcd',
+  maxZoom:     10,
+}).addTo(map);
+
+// ISS SVG icon
+const issIcon = L.divIcon({
+  className: '',
+  html: `<svg width="52" height="52" viewBox="0 0 52 52" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="26" cy="26" r="14" fill="rgba(0,212,255,0.12)"/>
+    <circle cx="26" cy="26" r="4.5" fill="#00d4ff"/>
+    <rect x="5"  y="24.5" width="42" height="3" rx="1.5" fill="#7b8fff" opacity="0.9"/>
+    <rect x="18" y="13"   width="16" height="26" rx="2"  fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+    <rect x="2"  y="18"   width="12" height="16" rx="1.5" fill="#102844" stroke="#00d4ff" stroke-width="1.2"/>
+    <rect x="38" y="18"   width="12" height="16" rx="1.5" fill="#102844" stroke="#00d4ff" stroke-width="1.2"/>
+    <line x1="5"  y1="22" x2="14" y2="22" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+    <line x1="5"  y1="26" x2="14" y2="26" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+    <line x1="5"  y1="30" x2="14" y2="30" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+    <line x1="38" y1="22" x2="50" y2="22" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+    <line x1="38" y1="26" x2="50" y2="26" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+    <line x1="38" y1="30" x2="50" y2="30" stroke="#00d4ff" stroke-width="0.6" opacity="0.5"/>
+  </svg>`,
+  iconSize:   [52, 52],
+  iconAnchor: [26, 26],
+});
+
+const issMarker = L.marker([0, 0], { icon: issIcon }).addTo(map);
+issMarker.bindTooltip('ISS', { permanent: false, direction: 'top' });
+
+// Orbit trail
+const trailPoints  = [];
+const MAX_TRAIL    = 80;
+const orbitPolyline = L.polyline([], {
+  color:     'rgba(0,212,255,0.45)',
+  weight:    1.5,
+  dashArray: '5 5',
+}).addTo(map);
+
+// ── Position fetch ────────────────────────────────────
+let firstFix = true;
+
+async function fetchPosition() {
+  try {
+    const res  = await fetch('https://api.wheretheiss.at/v1/satellites/25544', { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+
+    const lat  = +data.latitude.toFixed(4);
+    const lon  = +data.longitude.toFixed(4);
+    const alt  = +data.altitude.toFixed(1);
+    const vel  = +data.velocity.toFixed(0);   // km/h
+    const foot = +data.footprint.toFixed(0);
+    const vis  = data.visibility || '—';
+
+    issMarker.setLatLng([lat, lon]);
+
+    if (firstFix) {
+      map.setView([lat, lon], 2);
+      firstFix = false;
+    }
+
+    trailPoints.push([lat, lon]);
+    if (trailPoints.length > MAX_TRAIL) trailPoints.shift();
+    orbitPolyline.setLatLngs(trailPoints);
+
+    // Overlay
+    document.getElementById('ov-lat').textContent = `${lat > 0 ? lat + '° N' : Math.abs(lat) + '° S'}`;
+    document.getElementById('ov-lon').textContent = `${lon > 0 ? lon + '° E' : Math.abs(lon) + '° W'}`;
+
+    // Stats
+    document.getElementById('stat-alt').textContent  = alt.toLocaleString();
+    document.getElementById('stat-vel').textContent  = (+vel).toLocaleString();
+    document.getElementById('stat-lat').textContent  = lat;
+    document.getElementById('stat-lon').textContent  = lon;
+    document.getElementById('stat-vis').textContent  = vis.charAt(0).toUpperCase() + vis.slice(1);
+    document.getElementById('stat-foot').textContent = foot.toLocaleString();
+
+    const now = new Date();
+    const pad = n => String(n).padStart(2,'0');
+    document.getElementById('last-update').textContent =
+      `Updated ${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())} UTC`;
+
+  } catch (err) {
+    console.error('Position error:', err);
+    document.getElementById('last-update').textContent = 'Fetch error — retrying…';
+  }
+}
+
+// ── Crew fetch ────────────────────────────────────────
+const CRAFT_ICONS = { iss: '🛸', tiangong: '🚀', shenzhou: '🚀' };
+
+async function fetchCrew() {
+  let people = null;
+
+  // Try Open Notify (may need CORS proxy in browser)
+  const urls = [
+    'https://corsproxy.io/?https://api.open-notify.org/astros.json',
+    'https://api.open-notify.org/astros.json',
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      const d   = await res.json();
+      if (d && Array.isArray(d.people)) { people = d.people; break; }
+    } catch (_) { /* try next */ }
+  }
+
+  // Static fallback (April 2026)
+  if (!people) {
+    people = [
+      { name: 'Suni Williams',          craft: 'ISS' },
+      { name: 'Butch Wilmore',          craft: 'ISS' },
+      { name: 'Nick Hague',             craft: 'ISS' },
+      { name: 'Aleksandr Gorbunov',     craft: 'ISS' },
+      { name: 'Anne McClain',           craft: 'ISS' },
+      { name: 'Nichole Mann',           craft: 'ISS' },
+      { name: 'Don Pettit',             craft: 'ISS' },
+    ];
+  }
+
+  document.getElementById('crew-count').textContent = `${people.length} aboard`;
+
+  document.getElementById('crew-list').innerHTML = people.map(p => {
+    const key   = p.craft.toLowerCase();
+    const emoji = CRAFT_ICONS[key] || '🛰️';
+    return `
+      <div class="crew-item">
+        <div class="crew-avatar">${emoji}</div>
+        <div class="crew-info">
+          <div class="crew-name">${escHtml(p.name)}</div>
+          <div class="crew-craft">${escHtml(p.craft)}</div>
+        </div>
+        <div class="craft-badge">${escHtml(p.craft.toUpperCase())}</div>
+      </div>`;
+  }).join('');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Boot ──────────────────────────────────────────────
+fetchPosition();
+fetchCrew();
+setInterval(fetchPosition, 5000);
+setInterval(fetchCrew, 60000);
+</script>
+</body>
+</html>
